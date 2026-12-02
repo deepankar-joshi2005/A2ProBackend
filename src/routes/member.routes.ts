@@ -9,9 +9,7 @@ import {
   deleteMember,
   getNextMembershipId,
   checkMembershipIdAvailability,
-  createMemberAccount,
   renewMemberPlan,
-  getMyProfile,
   clearMemberPlan,
   toggleFreezeMember,
   toggleBlockMember,
@@ -41,7 +39,6 @@ import {
 
 const router = Router();
 
-router.get("/me", authenticate, getMyProfile);
 router.get("/next-id", authenticate, requirePermission("members.add"), getNextMembershipId);
 router.get("/check-membership-id", authenticate, requirePermission("members.add"), checkMembershipIdAvailability);
 router.get("/", authenticate, requirePermission("members.view"), listMembers);
@@ -49,7 +46,6 @@ router.get("/:id", authenticate, requirePermission("members.view"), getMemberByI
 router.post("/", authenticate, requirePermission("members.add"), uploadMemberPhoto, createMember);
 router.patch("/:id", authenticate, requirePermission("members.edit"), updateMemberBasicDetails);
 router.delete("/:id", authenticate, requirePermission("members.delete"), deleteMember);
-router.post("/:id/create-account", authenticate, requirePermission("memberships.edit"), createMemberAccount);
 router.post("/:id/renew-plan", authenticate, requirePermission("memberships.edit"), renewMemberPlan);
 router.delete("/:id/plan", authenticate, requirePermission("memberships.delete"), clearMemberPlan);
 router.patch("/:id/freeze", authenticate, requirePermission("memberships.freeze"), toggleFreezeMember);

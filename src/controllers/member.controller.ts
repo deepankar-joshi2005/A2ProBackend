@@ -1,9 +1,7 @@
 import { Response } from "express";
-import bcrypt from "bcryptjs";
 import { AuthRequest } from "../middleware/auth.middleware.js";
 import Member from "../models/member.model.js";
 import MembershipPlan from "../models/membershipPlan.model.js";
-import User from "../models/user.model.js";
 import Batch from "../models/batch.model.js";
 
 function computeDueAmount(
@@ -73,11 +71,6 @@ export const createMember = async (req: AuthRequest, res: Response): Promise<voi
       res.status(409).json({ message: "Mobile number already registered" });
       return;
     }
-    const email = b.email ? String(b.email).toLowerCase() : null;
-    if (email && await Member.findOne({ email })) {
-      res.status(409).json({ message: "Email already registered to a member" });
-      return;
-    }
     const plan = await MembershipPlan.findById(b.planId);
     if (!plan) {
       res.status(404).json({ message: "Selected plan not found" });
@@ -92,34 +85,6 @@ export const createMember = async (req: AuthRequest, res: Response): Promise<voi
     const planStartDate = b.planStartDate ? new Date(b.planStartDate) : joiningDate;
     const planExpiryDate = b.planExpiryDate ? new Date(b.planExpiryDate) : addDays(joiningDate, plan.durationInDays);
     const dueAmount = computeDueAmount(plan.amount, discountType, discountValue, admissionFees, paidAmount);
-
-    const hasPassword = !!(b.password && String(b.password).trim().length >= 6);
-    const rawPassword = hasPassword ? String(b.password).trim() : null;
-    let accountUserId = null;
-    if (email) {
-      try {
-        const existingUser = await User.findOne({ email });
-        if (existingUser) {
-          if (hasPassword) {
-            existingUser.password = await bcrypt.hash(rawPassword as string, 10);
-            await existingUser.save();
-          }
-          accountUserId = existingUser._id;
-        } else if (hasPassword) {
-          const hashed = await bcrypt.hash(rawPassword as string, 10);
-          const newUser = await User.create({
-            name: b.name,
-            email,
-            password: hashed,
-            role: "user",
-          });
-          accountUserId = newUser._id;
-        }
-        // No password entered and no existing account: skip creating a portal login.
-      } catch (userErr) {
-        console.warn("Could not auto-create user account for member:", userErr);
-      }
-    }
 
     const member = await Member.create({
       name: b.name,
@@ -141,11 +106,9 @@ export const createMember = async (req: AuthRequest, res: Response): Promise<voi
       admissionFees,
       dueAmount,
       planExpiryDate,
-      email: email || undefined,
       dob: b.dob ? new Date(b.dob) : null,
       address: b.address || "",
       notes: b.notes || "",
-      accountUserId: accountUserId as any,
       createdBy: req.userId || null,
     });
     await member.populate("planId", "name amount durationInDays");
@@ -160,12 +123,6 @@ export const deleteMember = async (req: AuthRequest, res: Response): Promise<voi
   if (!member) {
     res.status(404).json({ message: "Member not found" });
     return;
-  }
-  if (member.accountUserId) {
-    await User.findByIdAndDelete(member.accountUserId);
-  }
-  if (member.email) {
-    await User.deleteOne({ email: member.email });
   }
   await member.deleteOne();
   res.json({ message: "Member deleted" });
@@ -204,36 +161,6 @@ export const checkMembershipIdAvailability = async (req: AuthRequest, res: Respo
   const value = String(req.query.membershipId || "");
   const exists = await Member.findOne({ membershipId: value });
   res.json({ available: !exists });
-};
-
-export const createMemberAccount = async (req: AuthRequest, res: Response): Promise<void> => {
-  try {
-    const { password } = req.body;
-    if (!password || String(password).length < 6) {
-      res.status(400).json({ message: "Password must be at least 6 characters" });
-      return;
-    }
-    const member = await Member.findById(req.params.id);
-    if (!member) {
-      res.status(404).json({ message: "Member not found" });
-      return;
-    }
-    if (member.accountUserId) {
-      res.status(409).json({ message: "Account already exists for this member" });
-      return;
-    }
-    if (await User.findOne({ email: member.email })) {
-      res.status(409).json({ message: "Email already registered to a different user" });
-      return;
-    }
-    const hashed = await bcrypt.hash(password, 10);
-    const user = await User.create({ name: member.name, email: member.email, password: hashed, role: "user" });
-    member.accountUserId = user._id as any;
-    await member.save();
-    res.status(201).json({ message: "Account created", userId: user._id });
-  } catch (err) {
-    res.status(500).json({ message: "Server error", error: err });
-  }
 };
 
 export const renewMemberPlan = async (req: AuthRequest, res: Response): Promise<void> => {
@@ -341,35 +268,6 @@ export const assignMemberBatch = async (req: AuthRequest, res: Response): Promis
   res.json({ member });
 };
 
-export const getMyProfile = async (req: AuthRequest, res: Response): Promise<void> => {
-  try {
-    const user = await User.findById(req.userId);
-    if (!user) {
-      res.status(404).json({ message: "User not found" });
-      return;
-    }
-    const member = await Member.findOne({
-      $or: [
-        { accountUserId: user._id },
-        { email: user.email.toLowerCase() },
-      ],
-    }).populate("planId", "name amount durationInDays durationUnit durationValue");
-
-    res.json({
-      user: {
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      },
-      member: member || null,
-    });
-  } catch (err) {
-    res.status(500).json({ message: "Server error", error: err });
-  }
-};
-
-
 export const updateMemberBasicDetails = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const member = await Member.findById(req.params.id);
@@ -380,19 +278,13 @@ export const updateMemberBasicDetails = async (req: AuthRequest, res: Response):
 
     const {
       name,
-      email: rawEmail,
       mobile,
       countryCode,
       gender,
       dob,
       address,
       notes,
-      newPassword,
     } = req.body;
-
-    const email = rawEmail !== undefined
-      ? (rawEmail ? String(rawEmail).toLowerCase().trim() : "")
-      : undefined;
 
     // Validate mobile uniqueness — skip self
     if (mobile !== undefined) {
@@ -403,36 +295,8 @@ export const updateMemberBasicDetails = async (req: AuthRequest, res: Response):
       }
     }
 
-    // Validate email uniqueness — skip self on both collections
-    if (email !== undefined && email !== "") {
-      // Member collection uniqueness
-      const existingMember = await Member.findOne({ email, _id: { $ne: member._id } });
-      if (existingMember) {
-        res.status(409).json({ message: "Email already registered to another member" });
-        return;
-      }
-
-      // User collection uniqueness — skip self by accountUserId (if linked) or by current email (if no link)
-      const userExclude: any = {};
-      if (member.accountUserId) {
-        userExclude._id = { $ne: member.accountUserId };
-      } else if (member.email) {
-        // The only User that could legitimately own this email is the one linked by old email
-        // so exclude users whose email matches the member's current email
-        userExclude.email = { $ne: member.email };
-      }
-      const conflictingUser = await User.findOne({ email, ...userExclude });
-      if (conflictingUser) {
-        res.status(409).json({ message: "Email already in use by another portal account" });
-        return;
-      }
-    }
-
-    const oldEmail = member.email;
-
     // Apply field updates to the Member document
     if (name !== undefined) member.name = name;
-    if (email !== undefined) member.email = email || undefined;
     if (mobile !== undefined) member.mobile = mobile;
     if (countryCode !== undefined) {
       // Normalise: store exactly one leading '+', e.g. "+91" not "++91"
@@ -445,39 +309,6 @@ export const updateMemberBasicDetails = async (req: AuthRequest, res: Response):
     if (notes !== undefined) member.notes = notes;
 
     await member.save();
-
-    const emailChanged = email !== undefined && email !== oldEmail;
-    const hasNewPassword = !!(newPassword && String(newPassword).trim().length >= 6);
-    const rawNewPassword = hasNewPassword ? String(newPassword).trim() : null;
-
-    // If email changed and member has accountUserId, update linked User.email
-    if (emailChanged && member.accountUserId) {
-      await User.findByIdAndUpdate(member.accountUserId, { email });
-    }
-
-    // If email changed and no accountUserId but a User exists with old email, update that User.email
-    if (emailChanged && !member.accountUserId && oldEmail) {
-      await User.updateOne({ email: oldEmail }, { $set: { email } });
-    }
-
-    // If newPassword (≥6 chars) provided and member has accountUserId, hash and update User.password
-    if (hasNewPassword && member.accountUserId) {
-      const hashed = await bcrypt.hash(rawNewPassword as string, 10);
-      await User.findByIdAndUpdate(member.accountUserId, { password: hashed });
-    }
-
-    // If email + newPassword (≥6 chars) provided and no linked account exists, create new User and link
-    if (email && hasNewPassword && !member.accountUserId) {
-      const hashed = await bcrypt.hash(rawNewPassword as string, 10);
-      const newUser = await User.create({
-        name: member.name,
-        email,
-        password: hashed,
-        role: "user",
-      });
-      member.accountUserId = newUser._id as any;
-      await member.save();
-    }
 
     const populatedMember = await Member.findById(member._id).populate("planId", "name amount durationInDays");
     res.json({ member: populatedMember });

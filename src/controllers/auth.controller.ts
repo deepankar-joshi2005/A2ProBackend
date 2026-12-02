@@ -2,7 +2,6 @@ import { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import User from "../models/user.model.js";
-import Member from "../models/member.model.js";
 
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -51,11 +50,6 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     const match = await bcrypt.compare(password, user.password);
     if (!match) {
       res.status(401).json({ message: "Invalid credentials" });
-      return;
-    }
-    const member = await Member.findOne({ $or: [{ accountUserId: user._id }, { email: user.email }] });
-    if (member?.isBlocked) {
-      res.status(403).json({ message: "Your account has been blocked. Please contact the gym." });
       return;
     }
     const token = jwt.sign(

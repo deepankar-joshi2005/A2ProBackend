@@ -23,11 +23,9 @@ export interface IMember extends Document {
   dueAmount: number;
   planStartDate: Date | null;
   planExpiryDate: Date | null;
-  email?: string;
   dob: Date | null;
   address: string;
   notes: string;
-  accountUserId: Types.ObjectId | null;
   createdBy: Types.ObjectId | null;
   createdAt: Date;
 }
@@ -60,11 +58,9 @@ const memberSchema = new Schema<IMember>(
     dueAmount: { type: Number, default: 0, min: 0 },
     planStartDate: { type: Date, default: null },
     planExpiryDate: { type: Date, default: null },
-    email: { type: String, unique: true, sparse: true, lowercase: true, trim: true },
     dob: { type: Date, default: null },
     address: { type: String, default: "" },
     notes: { type: String, default: "" },
-    accountUserId: { type: Schema.Types.ObjectId, ref: "User", default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", default: null },
   },
   { timestamps: true }
