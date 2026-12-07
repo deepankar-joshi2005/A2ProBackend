@@ -105,6 +105,8 @@ export const getDashboardStats = async (_req: AuthRequest, res: Response): Promi
     // Days calculation helpers
     const MS_PER_DAY = 86400000;
     const nowMs = now.getTime();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startOfTomorrow = startOfToday + MS_PER_DAY;
 
     let expiresTodayCount = 0;
     let ptExpiresTodayCount = 0;
@@ -138,7 +140,7 @@ export const getDashboardStats = async (_req: AuthRequest, res: Response): Promi
         activeMembers++;
       }
 
-      if (daysLeft >= 0 && daysLeft <= 1) {
+      if (expiryMs >= startOfToday && expiryMs < startOfTomorrow) {
         expiresTodayCount++;
       }
       if (daysLeft > 0 && daysLeft <= 3) expiring1to3++;
@@ -152,7 +154,7 @@ export const getDashboardStats = async (_req: AuthRequest, res: Response): Promi
         } else {
           activePTPlans++;
         }
-        if (daysLeft >= 0 && daysLeft <= 1) ptExpiresTodayCount++;
+        if (expiryMs >= startOfToday && expiryMs < startOfTomorrow) ptExpiresTodayCount++;
         if (daysLeft > 0 && daysLeft <= 3) ptExpiring1to3++;
         if (daysLeft > 3 && daysLeft <= 7) ptExpiring4to7++;
         if (daysLeft > 7 && daysLeft <= 15) ptExpiring8to15++;
