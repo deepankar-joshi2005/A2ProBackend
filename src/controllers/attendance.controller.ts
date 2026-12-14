@@ -105,7 +105,15 @@ export const getDashboardStats = async (_req: AuthRequest, res: Response): Promi
     // Days calculation helpers
     const MS_PER_DAY = 86400000;
     const nowMs = now.getTime();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    // "Expires today" is a calendar-day concept and must be evaluated in the
+    // gym's timezone (IST), NOT the server's. On a UTC host (e.g. Render),
+    // server-local midnight is 5.5h off from IST, so tomorrow's IST expiries
+    // were being counted as "today" — making this count disagree with the
+    // members list (filtered in the user's IST browser). Compute the IST day
+    // window explicitly so the dashboard count and the drilled-in list match.
+    const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+    const istNow = new Date(nowMs + IST_OFFSET_MS);
+    const startOfToday = Date.UTC(istNow.getUTCFullYear(), istNow.getUTCMonth(), istNow.getUTCDate()) - IST_OFFSET_MS;
     const startOfTomorrow = startOfToday + MS_PER_DAY;
 
     let expiresTodayCount = 0;
